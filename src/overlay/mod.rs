@@ -227,6 +227,7 @@ impl Core {
         let at = msg.ts;
         let takes = msg.takes_messages && ipc::ends_turn(&msg.payload);
         let mut alert = self.parting(|core| core.state.apply(agents::parse(&msg)?));
+        self.remember_place(id.as_deref(), &msg.origin);
         let msgs = takes.then(|| id.as_deref().map(|id| self.mail.take(id)).unwrap_or_default());
         if let (Some(id), Some(_)) = (&id, msgs.as_ref().filter(|m| !m.is_empty())) {
             self.carry_on(id);

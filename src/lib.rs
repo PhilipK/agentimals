@@ -15,6 +15,7 @@ mod focus;
 pub mod gamepad;
 pub mod install;
 pub mod ipc;
+mod launch;
 pub mod limits;
 mod migrate;
 pub mod overlay;

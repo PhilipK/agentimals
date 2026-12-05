@@ -175,3 +175,28 @@ fn the_roll_call_puts_who_needs_you_first() {
     }
     assert_eq!(core.roll_call_text(), "Nobody is at work.");
 }
+
+#[test]
+fn with_nobody_to_answer_talking_starts_a_new_agent_where_the_last_one_works() {
+    let mut core = pill_core(2);
+    core.cfg.walkie = true;
+    assert!(core.talk_target().is_none());
+    let origin = crate::session::Origin { kitty_listen_on: Some("unix:/kitty-1".into()), ..Default::default() };
+    let payload = serde_json::json!({ "session_id": "s1", "cwd": "/src/fox", "hook_event_name": "UserPromptSubmit", "prompt": "hi" });
+    core.hook(HookMsg { origin, payload, ts: now_ms(), takes_messages: false });
+    let launch = core.new_agent("add a test");
+    assert_eq!(launch.dir, core.state.sessions["s1"].cwd);
+    assert_eq!(launch.kitty.as_deref(), Some("unix:/kitty-1"));
+    assert!(launch.prompt.ends_with(": add a test"));
+    core.cfg.new_agent_dir = Some("/src/owl".into());
+    assert_eq!(core.new_agent("x").dir, "/src/owl");
+    // Not live: nothing is started, but it went.
+    assert!(core.reply(crate::overlay::walkie::NEW_AGENT, "add a test"));
+}
+
+#[test]
+fn a_new_agent_is_not_started_with_nothing_said() {
+    let mut core = pill_core(0);
+    core.cfg.walkie = true;
+    assert!(!core.reply(crate::overlay::walkie::NEW_AGENT, "  "));
+}

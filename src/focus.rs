@@ -83,7 +83,7 @@ fn quiet(cmd: &mut std::process::Command) -> bool {
 /// Candidates for a CLI tool. launchd starts the daemon with a bare PATH, so on macOS also try
 /// the usual install locations.
 #[cfg(unix)]
-fn bins(name: &str) -> Vec<String> {
+pub(crate) fn bins(name: &str) -> Vec<String> {
     let mut out = vec![name.to_string()];
     if cfg!(target_os = "macos") {
         out.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(|d| format!("{d}/{name}")));

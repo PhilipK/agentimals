@@ -347,6 +347,13 @@ while it listens (the others step back), the pencil while your words are written
 microphone crossed out when a reply did not go. A finished turn that can be answered by voice has
 a small walkie talkie beside it once you have seen it.
 
+With nobody to answer, talking starts a new agent instead: the pill says "new agent: say what to
+do", and what you say becomes its first prompt. It runs `claude` in a new tab of the kitty the
+last session ran in (through kitty's remote control), else in a new kitty window, in the folder of
+the session last heard from (`new_agent_dir` sets one). Any other terminal goes in
+`new_agent_command`, with `{dir}` and `{prompt}` filled in, for example
+`["wezterm", "start", "--cwd", "{dir}", "claude", "{prompt}"]`; on Windows that is the only way.
+
 Bind `agentimals talk` to a global shortcut, and that to a spare mouse button, and one button does
 it all. `agentimals listen` still plays an answer again.
 
@@ -377,7 +384,7 @@ limits:
 
 - **Claude Code only**, as Copilot CLI has no such hook.
 - **An hour to answer.** After `walkie_wait_mins` (default 60, at most a day) the turn stops
-  waiting, and a reply has nowhere to go: the pill says "nobody to answer".
+  waiting, and a reply starts a new agent instead.
 - **Only finished turns, and working ones.** A reply to a session at work waits for its turn to
   end, like a [message](#messages). A permission prompt or a question with choices still needs the
   terminal.
@@ -402,7 +409,9 @@ machine, and `pw-record` (PipeWire) to record, so for now it works on Linux only
   "transcribe_url": "http://127.0.0.1:8000/v1/audio/transcriptions",
   "transcribe_model": "Systran/faster-whisper-small",
   "pad_listen": 306,
-  "pad_talk": 309
+  "pad_talk": 309,
+  "new_agent_command": [],
+  "new_agent_dir": null
 }
 ```
 
@@ -489,6 +498,8 @@ shows it and saves nothing until it is fixed.
   "transcribe_model": "Systran/faster-whisper-small",
   "pad_listen": 306,
   "pad_talk": 309,
+  "new_agent_command": [],
+  "new_agent_dir": null,
   "colors": {
     "background": "#11111b",
     "text": "#cdd6f4",

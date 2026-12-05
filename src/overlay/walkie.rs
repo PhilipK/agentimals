@@ -30,6 +30,9 @@ const FAILED_SHOWS: Duration = Duration::from_millis(2500);
 /// The clip the roll call is read into, among the sessions' answers.
 pub(super) const ROLL_CALL: &str = "@roll-call";
 
+/// Who talking goes to when there is no session to answer: a new agent, started with what is said.
+pub(super) const NEW_AGENT: &str = "@new-agent";
+
 struct Waiter {
     answer: Answer,
     since: Instant,
@@ -66,6 +69,10 @@ pub(super) struct Walkie {
     talk_held: bool,
     /// The session a reply to just failed, and when.
     failed: Option<(String, Instant)>,
+    /// Where the session last heard from works, and the kitty it runs in: a new agent starts
+    /// there.
+    dir: Option<String>,
+    kitty: Option<String>,
 }
 
 impl Walkie {
@@ -87,6 +94,16 @@ impl Core {
         let waiter = Waiter { answer, since: self.clock.now() };
         if let Some(old) = self.walkie.waiting.insert(id, waiter) {
             (old.answer)(None);
+        }
+    }
+
+    /// Note where session `id` works and runs, from one of its hook events.
+    pub(super) fn remember_place(&mut self, id: Option<&str>, origin: &crate::session::Origin) {
+        if let Some(s) = id.and_then(|id| self.state.sessions.get(id)) {
+            self.walkie.dir = Some(s.cwd.clone());
+        }
+        if let Some(to) = &origin.kitty_listen_on {
+            self.walkie.kitty = Some(to.clone());
         }
     }
 
@@ -212,7 +229,7 @@ impl Core {
         if !self.cfg.walkie {
             return self.say_so("walkie talkie is off");
         }
-        let Some(to) = self.talk_target() else { return self.say_so("nobody to answer") };
+        let to = self.talk_target().unwrap_or_else(|| NEW_AGENT.to_string());
         // Not the answer into the microphone.
         if self.speaker.stop() {
             self.speech_changed();
@@ -229,6 +246,9 @@ impl Core {
         };
         match crate::walkie::record(&path) {
             Ok(rec) => {
+                if to == NEW_AGENT {
+                    self.flash = Some((self.clock.now(), "new agent: say what to do".into()));
+                }
                 self.walkie.talk = Talk::Recording { to: to.clone(), rec, since: self.clock.now() };
                 // In the voice of the one listening.
                 if !self.muted {
@@ -310,6 +330,9 @@ impl Core {
             self.failed_on(to.to_string(), "nothing was heard");
             return false;
         }
+        if to == NEW_AGENT {
+            return self.start_agent(&said);
+        }
         if let Some(w) = self.walkie.waiting.remove(to)
             && (w.answer)(Some(&said))
         {
@@ -334,6 +357,35 @@ impl Core {
         }
         self.failed_on(to.to_string(), "the session cannot take a reply any more");
         false
+    }
+
+    /// Start a new agent with `said` as its first prompt.
+    fn start_agent(&mut self, said: &str) -> bool {
+        let launch = self.new_agent(said);
+        if self.live
+            && let Err(e) = crate::launch::start(&launch, &self.cfg.new_agent_command)
+        {
+            eprintln!("agentimals: talk: {e}");
+            self.say_so("could not start an agent");
+            return false;
+        }
+        self.show_said(said);
+        self.sent_sound(NEW_AGENT);
+        true
+    }
+
+    /// Where and how a new agent told `said` starts: in the folder set for it, else where the
+    /// session last heard from works, else home.
+    pub(super) fn new_agent(&self, said: &str) -> crate::launch::Launch {
+        let last = self.state.sessions.values().max_by_key(|s| s.last_event);
+        let dir = (self.cfg.new_agent_dir.clone())
+            .or_else(|| self.walkie.dir.clone())
+            .or_else(|| last.map(|s| s.cwd.clone()))
+            .unwrap_or_else(|| crate::config::home().to_string_lossy().into_owned());
+        let kitty = (self.walkie.kitty.clone())
+            .or_else(|| last.and_then(|s| s.origin.kitty_listen_on.clone()))
+            .or_else(|| std::env::var("KITTY_LISTEN_ON").ok());
+        crate::launch::Launch { dir, prompt: crate::launch::prompt(said), kitty }
     }
 
     /// What was heard, in the pill for a moment: a misheard word can still be caught.

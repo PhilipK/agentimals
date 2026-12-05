@@ -274,6 +274,12 @@ pub struct Config {
     /// 8BitDo Ultimate 2C (`BTN_C`, `BTN_Z`), which games leave alone.
     pub pad_listen: u16,
     pub pad_talk: u16,
+    /// Walkie talkie: what talking with nobody to answer starts a new agent with, `{dir}` and
+    /// `{prompt}` filled in, such as `["wezterm", "start", "--cwd", "{dir}", "claude", "{prompt}"]`.
+    /// Empty: `claude` in a new tab of the kitty the last session ran in, else a new kitty window.
+    pub new_agent_command: Vec<String>,
+    /// Folder a new agent starts in; unset, that of the session last heard from.
+    pub new_agent_dir: Option<String>,
     /// Colors by role, each `#rrggbb`; unset ones keep the default.
     pub colors: Palette,
 }
@@ -320,6 +326,8 @@ impl Default for Config {
             transcribe_model: "Systran/faster-whisper-small".into(),
             pad_listen: 306,
             pad_talk: 309,
+            new_agent_command: Vec::new(),
+            new_agent_dir: None,
             colors: Palette::default(),
         }
     }
