@@ -348,9 +348,11 @@ microphone crossed out when a reply did not go. A finished turn that can be answ
 a small walkie talkie beside it once you have seen it.
 
 With nobody to answer, talking starts a new agent instead: the pill says "new agent: say what to
-do", and what you say becomes its first prompt. It runs `claude` in a new tab of the kitty the
-last session ran in (through kitty's remote control), else in a new kitty window, in the folder of
-the session last heard from (`new_agent_dir` sets one). Any other terminal goes in
+do", and what you say becomes its first prompt. It runs `claude` in a new tab of the kitty (through
+its remote control) or iTerm2 the last session ran in, else in a new kitty window, else on macOS in
+iTerm2, in the folder of the session last heard from (`new_agent_dir` sets one). iTerm2 gets the
+line typed into a new tab's shell, so `claude` is found on your `PATH`; the first time, macOS asks
+whether agentimals may control iTerm2. Any other terminal goes in
 `new_agent_command`, with `{dir}` and `{prompt}` filled in, for example
 `["wezterm", "start", "--cwd", "{dir}", "claude", "{prompt}"]`; on Windows that is the only way.
 

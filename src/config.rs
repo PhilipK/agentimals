@@ -276,7 +276,8 @@ pub struct Config {
     pub pad_talk: u16,
     /// Walkie talkie: what talking with nobody to answer starts a new agent with, `{dir}` and
     /// `{prompt}` filled in, such as `["wezterm", "start", "--cwd", "{dir}", "claude", "{prompt}"]`.
-    /// Empty: `claude` in a new tab of the kitty the last session ran in, else a new kitty window.
+    /// Empty: `claude` in a new tab of the kitty or iTerm2 the last session ran in, else a new kitty
+    /// window, else iTerm2 on macOS.
     pub new_agent_command: Vec<String>,
     /// Folder a new agent starts in; unset, that of the session last heard from.
     pub new_agent_dir: Option<String>,

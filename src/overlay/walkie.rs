@@ -69,10 +69,11 @@ pub(super) struct Walkie {
     talk_held: bool,
     /// The session a reply to just failed, and when.
     failed: Option<(String, Instant)>,
-    /// Where the session last heard from works, and the kitty it runs in: a new agent starts
-    /// there.
+    /// Where the session last heard from works, and the kitty or iTerm2 it runs in: a new agent
+    /// starts there.
     dir: Option<String>,
     kitty: Option<String>,
+    iterm: bool,
 }
 
 impl Walkie {
@@ -103,7 +104,9 @@ impl Core {
             self.walkie.dir = Some(s.cwd.clone());
         }
         if let Some(to) = &origin.kitty_listen_on {
-            self.walkie.kitty = Some(to.clone());
+            (self.walkie.kitty, self.walkie.iterm) = (Some(to.clone()), false);
+        } else if origin.iterm_session_id.is_some() {
+            (self.walkie.kitty, self.walkie.iterm) = (None, true);
         }
     }
 
@@ -385,7 +388,9 @@ impl Core {
         let kitty = (self.walkie.kitty.clone())
             .or_else(|| last.and_then(|s| s.origin.kitty_listen_on.clone()))
             .or_else(|| std::env::var("KITTY_LISTEN_ON").ok());
-        crate::launch::Launch { dir, prompt: crate::launch::prompt(said), kitty }
+        let iterm = self.walkie.iterm
+            || self.walkie.kitty.is_none() && last.is_some_and(|s| s.origin.iterm_session_id.is_some());
+        crate::launch::Launch { dir, prompt: crate::launch::prompt(said), kitty, iterm }
     }
 
     /// What was heard, in the pill for a moment: a misheard word can still be caught.

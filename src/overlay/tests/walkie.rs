@@ -200,3 +200,18 @@ fn a_new_agent_is_not_started_with_nothing_said() {
     core.cfg.walkie = true;
     assert!(!core.reply(crate::overlay::walkie::NEW_AGENT, "  "));
 }
+
+#[test]
+fn a_new_agent_opens_in_the_terminal_the_last_session_ran_in() {
+    let mut core = pill_core(1);
+    core.cfg.walkie = true;
+    let iterm = crate::session::Origin { iterm_session_id: Some("w0t1p0:abc".into()), ..Default::default() };
+    let payload = serde_json::json!({ "session_id": "s0", "hook_event_name": "UserPromptSubmit", "prompt": "hi" });
+    core.hook(HookMsg { origin: iterm, payload: payload.clone(), ts: now_ms(), takes_messages: false });
+    assert!(core.new_agent("x").iterm);
+    let kitty = crate::session::Origin { kitty_listen_on: Some("unix:/kitty-1".into()), ..Default::default() };
+    core.hook(HookMsg { origin: kitty, payload, ts: now_ms(), takes_messages: false });
+    let launch = core.new_agent("x");
+    assert!(!launch.iterm);
+    assert_eq!(launch.kitty.as_deref(), Some("unix:/kitty-1"));
+}
