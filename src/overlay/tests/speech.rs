@@ -8,6 +8,7 @@ fn prompt(id: &str) -> HookMsg {
 /// Two sessions, `s0` done with its answer made into audio, `s1` at work.
 fn told() -> Core {
     let mut core = pill_core(2);
+    core.cfg.read_aloud = true;
     let s0 = core.state.sessions.get_mut("s0").unwrap();
     s0.status = Status::Done;
     let turn = s0.since;
@@ -36,6 +37,34 @@ fn the_speaker_takes_the_place_of_the_bubble() {
     // One at work has the bubble.
     let (bx, by) = rows[1].bubble;
     assert_eq!(core.hit(bx as f64, by as f64), Some(Target::Message("s1".into())));
+}
+
+fn flashed(core: &Core) -> Option<&str> {
+    core.flash.as_ref().map(|f| &*f.1)
+}
+
+#[test]
+fn listen_plays_what_was_not_heard_then_the_last_again() {
+    let mut core = told();
+    core.listen();
+    assert_eq!(core.speaker.last_played(), Some("s0"));
+    assert_ne!(core.state.sessions["s0"].speech, Some(Speech::Unheard));
+    // Nothing new: the last one again, not an error.
+    core.listen();
+    assert_eq!(flashed(&core), None);
+}
+
+#[test]
+fn listen_says_why_there_is_nothing_to_hear() {
+    let mut core = pill_core(1);
+    core.cfg.read_aloud = true;
+    core.listen();
+    assert_eq!(flashed(&core), Some("nothing to hear"));
+    let mut core = told();
+    core.cfg.read_aloud = false;
+    core.listen();
+    assert_eq!(flashed(&core), Some("read aloud is off"));
+    assert_eq!(core.speaker.last_played(), None);
 }
 
 #[test]

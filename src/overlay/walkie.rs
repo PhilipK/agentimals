@@ -157,22 +157,10 @@ impl Core {
             }
             (Pad::Listen, false) => {
                 if self.walkie.listen_down.take().is_some() && !self.walkie.roll_called {
-                    self.next_answer();
+                    self.listen();
                 }
             }
         }
-    }
-
-    /// The listen button tapped: stop what plays, else play the next answer not heard, else the one
-    /// heard last again.
-    fn next_answer(&mut self) {
-        if !self.speaker.stop() && !self.play_first_unheard() {
-            let last = self.speaker.last_played().map(str::to_string);
-            if !last.is_some_and(|id| id != ROLL_CALL && self.speaker.toggle(&id, self.cfg.speech_volume)) {
-                self.say_so("nothing to hear");
-            }
-        }
-        self.speech_changed();
     }
 
     /// Throw away what is being recorded.
@@ -406,19 +394,6 @@ impl Core {
         self.dirty = true;
         self.error_sound();
     }
-
-    /// Flash why nothing can be done, with the error sound: there is no animal to show it on.
-    fn say_so(&mut self, text: &'static str) {
-        self.flash = Some((self.clock.now(), text.into()));
-        self.dirty = true;
-        self.error_sound();
-    }
-
-    fn error_sound(&self) {
-        if !self.muted && self.live {
-            crate::sound::play(Alert::Failed, self.cfg.sample_voice(), self.cfg.volume);
-        }
-    }
 }
 
 /// `fox` as `Fox`.
@@ -429,11 +404,8 @@ fn capitalized(word: &str) -> String {
 
 /// A new file to record into, in the runtime folder with the clips read aloud.
 fn talk_file() -> std::io::Result<PathBuf> {
-    let dir = crate::ipc::runtime_dir().join("agentimals-speech");
-    #[cfg(unix)]
+    let dir = crate::store::speech_dir();
     crate::private::create_dir(&dir)?;
-    #[cfg(not(unix))]
-    std::fs::create_dir_all(&dir)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     Ok(dir.join(format!("talk-{stamp}.wav")))
 }

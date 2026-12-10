@@ -67,12 +67,7 @@ fn spawn_self(args: &[&str], input: Option<&str>) -> std::io::Result<Child> {
     use std::process::Stdio;
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
     cmd.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: no console flashing up when the daemon runs as agentimals.exe.
-        cmd.creation_flags(0x0800_0000);
-    }
+    crate::proc::no_console(&mut cmd);
     let mut child = cmd.spawn()?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         use std::io::Write;

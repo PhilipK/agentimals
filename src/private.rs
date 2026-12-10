@@ -32,6 +32,13 @@ pub fn create_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
+/// Make a folder (and those above it). On Windows it is in the user's own profile, which others
+/// cannot enter already.
+#[cfg(not(unix))]
+pub fn create_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
 /// Whether a folder is this user's, and nobody else can put anything in it.
 #[cfg(target_os = "linux")]
 pub fn is_dir(dir: &Path) -> bool {

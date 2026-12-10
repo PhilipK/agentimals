@@ -77,21 +77,13 @@ impl Recording {
 
 /// Write down what was said in the WAV file at `wav`, through `curl` as for read aloud.
 pub fn transcribe(url: &str, model: &str, wav: &Path) -> Result<String, String> {
-    let mut cmd = Command::new("curl");
-    cmd.args(["--silent", "--show-error", "--fail", "--max-time", "120"])
-        .arg("--form")
+    let mut cmd = crate::speech::curl(120);
+    cmd.arg("--form")
         .arg(format!("file=@{}", wav.display()))
         .args(["--form-string", &format!("model={model}"), "--form-string", "response_format=json"])
         .arg(url)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: no console flashing up.
-        cmd.creation_flags(0x0800_0000);
-    }
+        .stdout(Stdio::piped());
     let out = cmd.output().map_err(|e| format!("could not run curl: {e}"))?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);

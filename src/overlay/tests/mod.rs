@@ -24,7 +24,7 @@ use crate::clock::now_ms;
 use crate::config::{Art, Corner, Large, Layout};
 use crate::limits::{Hit, Window};
 use crate::render::{Painter, Palette, Rgba};
-use crate::session::{Agent, Exit, Status, Task, TaskState};
+use crate::session::{Agent, Exit, Speech, Status, Task, TaskState};
 use crate::store::state_path;
 use tiny_skia::Pixmap;
 

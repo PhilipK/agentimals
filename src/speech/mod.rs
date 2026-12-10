@@ -91,7 +91,7 @@ impl Speaker {
         if said.is_empty() {
             return;
         }
-        if let Err(e) = ensure_dir(&self.dir) {
+        if let Err(e) = crate::private::create_dir(&self.dir) {
             eprintln!("agentimals: read aloud: {e}");
             return;
         }
@@ -293,13 +293,6 @@ fn file_safe(id: &str) -> String {
     id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(64).collect()
 }
 
-fn ensure_dir(dir: &std::path::Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    return crate::private::create_dir(dir);
-    #[cfg(not(unix))]
-    std::fs::create_dir_all(dir)
-}
-
 /// What the speech endpoint is asked for.
 fn request(voice: &Voice, said: &str) -> String {
     let mut body = serde_json::json!({
@@ -314,26 +307,28 @@ fn request(voice: &Voice, said: &str) -> String {
     body.to_string()
 }
 
-/// Have `said` spoken by the endpoint into a WAV file at `out`, through `curl`: it is there on every
-/// platform, and an HTTP client of our own would bring TLS and much more along for one request.
+/// A `curl` that gives up after `secs` seconds, for the speech servers: it is there on every
+/// platform, and an HTTP client of our own would bring TLS and much more along for a request now
+/// and then. Failures come out on stderr.
+pub(crate) fn curl(secs: u32) -> std::process::Command {
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args(["--silent", "--show-error", "--fail", "--max-time", &secs.to_string()]);
+    cmd.stderr(std::process::Stdio::piped());
+    crate::proc::no_console(&mut cmd);
+    cmd
+}
+
+/// Have `said` spoken by the endpoint into a WAV file at `out`.
 fn fetch(voice: &Voice, said: &str, out: &std::path::Path) -> Result<(), String> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let part = out.with_extension("part");
-    let mut cmd = Command::new("curl");
-    cmd.args(["--silent", "--show-error", "--fail", "--max-time", "180"])
-        .args(["--header", "Content-Type: application/json", "--data-binary", "@-", "--output"])
+    let mut cmd = curl(180);
+    cmd.args(["--header", "Content-Type: application/json", "--data-binary", "@-", "--output"])
         .arg(&part)
         .arg(&voice.url)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: no console flashing up.
-        cmd.creation_flags(0x0800_0000);
-    }
+        .stdout(Stdio::null());
     let mut child = cmd.spawn().map_err(|e| format!("could not run curl: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(request(voice, said).as_bytes()).map_err(|e| e.to_string())?;

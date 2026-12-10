@@ -118,7 +118,7 @@ impl Core {
         }
         s.mark_seen();
         self.mail.queue(id, text);
-        self.flash = Some((self.clock.now(), "sent when its turn ends".into()));
+        self.flash("sent when its turn ends");
         self.changed();
         (true, "Claude reads it when this step ends")
     }
@@ -139,8 +139,7 @@ impl Core {
     pub(super) fn drop_unsent(&mut self) {
         let sessions = &self.state.sessions;
         if self.mail.keep(|id| sessions.get(id).is_some_and(can_message)) {
-            self.flash = Some((self.clock.now(), "message not sent".into()));
-            self.dirty = true;
+            self.flash("message not sent");
         }
     }
 }

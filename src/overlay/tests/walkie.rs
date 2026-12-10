@@ -16,7 +16,7 @@ fn hook(got: &Got) -> crate::overlay::walkie::Answer {
 /// Sessions `s0` (done, its turn waiting for a reply) and `s1` (at work), walkie talkie on.
 fn waiting() -> (Core, Got) {
     let mut core = pill_core(2);
-    core.cfg.walkie = true;
+    (core.cfg.walkie, core.cfg.read_aloud) = (true, true);
     core.state.sessions.get_mut("s0").unwrap().status = Status::Done;
     let got = Got::default();
     core.wait_for_reply("s0", hook(&got));

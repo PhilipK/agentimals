@@ -16,6 +16,18 @@ pub fn alive(pid: u32) -> bool {
     imp::alive(pid)
 }
 
+/// Open no console window for `cmd` on Windows, where the daemon may run as a console program.
+pub fn no_console(cmd: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 /// Name match that ignores case and a trailing `.exe`.
 pub fn is_named(name: &str, want: &str) -> bool {
     let n = name.to_ascii_lowercase();

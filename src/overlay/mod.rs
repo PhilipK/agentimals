@@ -12,6 +12,7 @@ mod morph;
 mod panel;
 mod pill;
 mod pointer;
+mod speech;
 mod strip;
 mod style;
 #[cfg(test)]
@@ -30,7 +31,7 @@ use crate::clock::Clock;
 use crate::config::{Config, config_mtime};
 use crate::ipc::{self, Conn, Request};
 use crate::render::Fonts;
-use crate::session::{Alert, Session, Speech, State, Status};
+use crate::session::{Alert, Session, State};
 use crate::speech::Speaker;
 use crate::store::{autohide_path, load_state, mute_path, save_state};
 use children::Children;
@@ -172,7 +173,7 @@ impl Core {
             config_mtime: None,
             press: None,
             morph: None,
-            speaker: Speaker::new(ipc::runtime_dir().join("agentimals-speech")),
+            speaker: Speaker::new(crate::store::speech_dir()),
             spoken: HashMap::new(),
             walkie: Walkie::default(),
             clock,
@@ -219,9 +220,8 @@ impl Core {
         let answer = agents::last_answer(&msg.payload).map(str::to_string);
         let ends = ipc::ends_turn(&msg.payload);
         if let Some(id) = id.as_deref().filter(|_| agents::starts_turn(&msg.payload)) {
-            // What was to be said is of a turn that is over, and the user went on in its terminal.
-            self.spoken.remove(id);
-            self.speaker.drop_early(id);
+            // The user went on in its terminal.
+            self.forget_said(id);
             self.let_go(id);
         }
         let at = msg.ts;
@@ -245,81 +245,6 @@ impl Core {
         self.sync_speech();
         self.changed();
         msgs
-    }
-
-    /// Have the answer that ended session `id`'s turn at `at` read, to play when it is clicked.
-    fn read_aloud(&mut self, id: &str, answer: Option<&str>, at: u64) {
-        let animal = self.state.sessions.get(id).and_then(|s| s.critter.as_ref()).map(|c| c.animal);
-        let Some(voice) = self.cfg.reader(animal).filter(|_| self.live) else { return };
-        if let Some(said) = self.take_said(id, answer, at) {
-            self.speaker.make(id, at, &said, &voice);
-        }
-    }
-
-    /// `agentimals say`: read `text` when the turn of `session` ends, in place of its answer.
-    /// It is made into audio now, to be ready by then.
-    fn say(&mut self, session: &str, text: String) {
-        if self.cfg.read_aloud {
-            let id = self.state.shown_as(session).to_string();
-            let animal = self.state.sessions.get(&id).and_then(|s| s.critter.as_ref()).map(|c| c.animal);
-            if let Some(voice) = self.cfg.reader(animal).filter(|_| self.live) {
-                self.speaker.make_early(&id, &text, &voice);
-            }
-            self.spoken.insert(id, text);
-        }
-    }
-
-    /// What to read of a turn of session `id` that ended at `at`: what it asked to have said, else
-    /// its answer. Nothing for a turn that is not over after all, as it carries on with a message.
-    fn take_said(&mut self, id: &str, answer: Option<&str>, at: u64) -> Option<String> {
-        let ended = self.state.sessions.get(id).is_some_and(|s| s.status == Status::Done && s.since == at);
-        if !ended {
-            return None;
-        }
-        self.spoken.remove(id).or_else(|| answer.map(str::to_string))
-    }
-
-    /// Let go of answers whose turn is over: the session went on, or is gone.
-    fn keep_speech(&mut self) {
-        let sessions = &self.state.sessions;
-        self.speaker.keep(|id| {
-            // Said once, and kept until the next.
-            if id == walkie::ROLL_CALL {
-                return Some(Some(0));
-            }
-            sessions.get(id).map(|s| (s.status == Status::Done).then_some(s.since))
-        });
-    }
-
-    /// Mark sessions with what there is to hear of their answers, for drawing and clicks.
-    fn sync_speech(&mut self) {
-        for s in self.state.sessions.values_mut() {
-            s.speech = self.speaker.state(&s.id);
-        }
-    }
-
-    /// Something started or stopped playing.
-    pub(super) fn speech_changed(&mut self) {
-        self.sync_speech();
-        self.dirty = true;
-    }
-
-    /// `agentimals listen`: stop the answer playing, or play the one not heard that came first.
-    fn listen(&mut self) {
-        if !self.speaker.stop() {
-            self.play_first_unheard();
-        }
-        self.speech_changed();
-    }
-
-    /// Play the answer not heard yet that came first. Returns whether there was one.
-    fn play_first_unheard(&mut self) -> bool {
-        let mut waiting: Vec<&Session> =
-            self.view().sessions.into_iter().filter(|s| s.speech == Some(Speech::Unheard)).collect();
-        waiting.sort_by_key(|s| s.since);
-        let Some(id) = waiting.first().map(|s| s.id.clone()) else { return false };
-        self.speaker.play_unheard(&id, self.cfg.speech_volume);
-        true
     }
 
     pub fn handle(&mut self, req: Request, conn: Conn) {
@@ -347,15 +272,13 @@ impl Core {
             Request::AutoHide => {
                 self.auto_hide = !self.auto_hide;
                 autohide::save(&autohide_path(), self.auto_hide);
-                let text = if self.auto_hide { "auto hide on" } else { "auto hide off" };
-                self.flash = Some((self.clock.now(), text.into()));
+                self.flash(if self.auto_hide { "auto hide on" } else { "auto hide off" });
                 self.changed();
             }
             Request::Mute => {
                 self.muted = !self.muted;
                 crate::sound::save_muted(&mute_path(), self.muted);
-                let text = if self.muted { "sound off" } else { "sound on" };
-                self.flash = Some((self.clock.now(), text.into()));
+                self.flash(if self.muted { "sound off" } else { "sound on" });
                 if !self.muted {
                     crate::sound::play(Alert::Done, self.cfg.sample_voice(), self.cfg.volume);
                 }
@@ -398,12 +321,29 @@ impl Core {
         self.auto_hide = autohide::load(&autohide_path()).unwrap_or(self.cfg.auto_hide);
         self.muted = crate::sound::load_muted(&mute_path());
         if !self.cfg.read_aloud {
-            self.speaker.clear();
-            self.spoken.clear();
-            self.sync_speech();
+            self.stop_reading();
         }
         self.adopt(true);
         self.changed();
+    }
+
+    /// Show `text` in place of the pill for a moment: a runtime switch flipped, or what happened to
+    /// something the user did.
+    pub(super) fn flash(&mut self, text: &'static str) {
+        self.flash = Some((self.clock.now(), text.into()));
+        self.dirty = true;
+    }
+
+    /// Flash why nothing can be done, with the error sound, as the pill may be out of sight.
+    pub(super) fn say_so(&mut self, text: &'static str) {
+        self.flash(text);
+        self.error_sound();
+    }
+
+    pub(super) fn error_sound(&self) {
+        if !self.muted && self.live {
+            crate::sound::play(Alert::Failed, self.cfg.sample_voice(), self.cfg.volume);
+        }
     }
 
     /// Look up which branch each session is on, for the panel.
@@ -542,7 +482,7 @@ impl Core {
             None => {
                 if self.state.limits.hit.take().is_some() {
                     if self.countdown_key.is_some() {
-                        self.flash = Some((self.clock.now(), "limit reset".into()));
+                        self.flash("limit reset");
                         self.on_alert(Alert::Done, None);
                     }
                     self.changed();

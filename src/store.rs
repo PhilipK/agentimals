@@ -22,6 +22,11 @@ pub fn mute_path() -> std::path::PathBuf {
     state_path().with_file_name("agentimals-mute.json")
 }
 
+/// Answers read aloud and spoken replies being recorded, while the overlay runs.
+pub fn speech_dir() -> std::path::PathBuf {
+    ipc::runtime_dir().join("agentimals-speech")
+}
+
 pub fn save_state(state: &State) {
     if let Ok(json) = serde_json::to_vec(state) {
         let tmp = state_path().with_extension("tmp");
