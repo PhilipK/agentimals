@@ -80,8 +80,9 @@ pub enum Item {
     Garden,
     PanelOnHover,
     Branch,
-    Messages,
+    ReadAloud,
     Walkie,
+    Messages,
     Limit,
     LimitLevels,
 }
@@ -235,7 +236,12 @@ impl Item {
             Item::Messages => {
                 row("Message bubble", "Write to a working Claude session from its panel row", toggle!(messages))
             }
-            Item::Walkie => row("Walkie talkie", "Hear and answer Claude by voice: agentimals talk", toggle!(walkie)),
+            Item::ReadAloud => row(
+                "Read aloud",
+                "Click an animal to hear its answer, from a text to speech server",
+                toggle!(read_aloud),
+            ),
+            Item::Walkie => row("Walkie talkie", "Answer Claude by voice with agentimals talk", toggle!(walkie)),
             Item::Limit => row(
                 "Plan usage",
                 "5 hour usage: the time of day in a burrow, else a ring around the pill",
@@ -268,12 +274,16 @@ fn columns() -> [Vec<(&'static str, Vec<Item>)>; 2] {
     if cfg!(target_os = "macos") {
         pill.insert(0, Item::MenuBar);
     }
-    let mut panel = vec![Item::PanelOnHover, Item::Branch, Item::Messages, Item::Limit, Item::LimitLevels];
+    let panel = vec![Item::PanelOnHover, Item::Branch, Item::Limit, Item::LimitLevels];
+    let mut talk = vec![Item::ReadAloud, Item::Messages];
     // Only Linux can record a spoken reply, for now.
     if cfg!(target_os = "linux") {
-        panel.insert(3, Item::Walkie);
+        talk.insert(1, Item::Walkie);
     }
-    [vec![("SOUNDS", sounds), ("WHEN TO SHOW", show)], vec![("PILL", pill), ("PANEL AND USAGE", panel)]]
+    [
+        vec![("SOUNDS", sounds), ("WHEN TO SHOW", show), ("ANSWERS AND REPLIES", talk)],
+        vec![("PILL", pill), ("PANEL AND USAGE", panel)],
+    ]
 }
 
 struct Card {
@@ -399,6 +409,8 @@ pub struct Model {
     pub repos: Vec<Home>,
     /// The animal picked in the field guide.
     pub picked: Option<Animal>,
+    /// Claude Code runs the hook the walkie talkie answers through.
+    pub walkie_hooked: bool,
 }
 
 /// A repository and whose home it is.
@@ -440,6 +452,7 @@ impl Model {
             muted: sound::load_muted(&crate::store::mute_path()),
             repos: homes(&cfg, &Book::load().repos()),
             picked: None,
+            walkie_hooked: crate::install::walkie_hooked(),
             cfg,
             error,
         }
@@ -476,6 +489,7 @@ impl Model {
             Item::LimitLevels if !c.show_session_limit => Some("plan usage is off"),
             // Hovering the menu bar is the way to the panel there.
             Item::PanelOnHover if cfg!(target_os = "macos") && c.menu_bar => Some("the menu bar is on"),
+            Item::Walkie if !self.walkie_hooked => Some("its hook is missing: agentimals install"),
             _ => None,
         }
     }
@@ -808,7 +822,8 @@ mod tests {
     fn model() -> Model {
         let home = |name: &str, animal| Home { name: name.into(), pin: name.into(), animal };
         let repos = vec![home("web", Animal::Fox), home("api", Animal::Duck)];
-        Model { cfg: Config::default(), auto_hide: false, muted: false, error: None, repos, picked: None }
+        let cfg = Config::default();
+        Model { cfg, auto_hide: false, muted: false, error: None, repos, picked: None, walkie_hooked: true }
     }
 
     #[test]
@@ -830,6 +845,8 @@ mod tests {
             m.apply(Hit::Toggle(Item::PanelOnHover)),
             Some(Change::Config("panel_on_hover", Value::Bool(false)))
         );
+        assert!(!m.on(Item::ReadAloud));
+        assert_eq!(m.apply(Hit::Toggle(Item::ReadAloud)), Some(Change::Config("read_aloud", Value::Bool(true))));
         assert!(!m.on(Item::Walkie));
         assert_eq!(m.apply(Hit::Toggle(Item::Walkie)), Some(Change::Config("walkie", Value::Bool(true))));
         assert!(!m.on(Item::Messages));
@@ -977,6 +994,7 @@ mod tests {
         // Between them these leave every dependent item without effect, for the longest notes.
         let mut inert = model();
         inert.cfg.show_session_limit = false;
+        inert.walkie_hooked = false;
         let mut muted = model();
         (muted.muted, muted.auto_hide) = (true, true);
         let room = link_box(&fonts, height()).0 - 12.0 - PAD;
@@ -1028,6 +1046,10 @@ mod tests {
         assert!(footer_note(&m, Some(Item::LimitLevels)).0.ends_with("No effect while plan usage is off."));
         // They still change.
         assert!(m.apply(Hit::Toggle(Item::LimitLevels)).is_some());
+
+        assert_eq!(m.inert(Item::Walkie), None);
+        m.walkie_hooked = false;
+        assert!(footer_note(&m, Some(Item::Walkie)).0.ends_with("its hook is missing: agentimals install."));
 
         assert_eq!(footer_note(&m, None).1, Note::Idle);
         m.error = Some("expected value".into());

@@ -208,6 +208,17 @@ fn strip(mut settings: Value) -> Value {
     settings
 }
 
+/// Whether Claude Code runs `agentimals wait` when a turn ends, as the walkie talkie needs. Installs
+/// from before it came along do not.
+pub fn walkie_hooked() -> bool {
+    read_settings(&settings_path()).is_ok_and(|s| waits(&s))
+}
+
+fn waits(settings: &Value) -> bool {
+    let hooks = |entry: &Value| entry["hooks"].as_array().is_some_and(|hs| hs.iter().any(|h| runs_us(h, "wait")));
+    settings["hooks"]["Stop"].as_array().is_some_and(|entries| entries.iter().any(hooks))
+}
+
 /// The settings, empty when there are none yet. Any other trouble reading them is an error: taken
 /// for empty, they would be overwritten, permission rules and all.
 fn read_settings(path: &Path) -> Result<Value, String> {
@@ -540,7 +551,10 @@ mod tests {
             {"hooks": [{"type": "command", "command": "other hook"}]},
         ]}});
         let left = json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "other hook"}]}]}});
-        assert_eq!(super::strip(settings), left);
+        assert!(super::waits(&settings));
+        let stripped = super::strip(settings);
+        assert!(!super::waits(&stripped));
+        assert_eq!(stripped, left);
         let hook = &super::wait_hook(exe)["hooks"][0];
         assert_eq!(
             (hook["asyncRewake"].as_bool(), hook["command"].as_str()),
