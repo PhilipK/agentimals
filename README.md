@@ -65,6 +65,19 @@ the turn ends.
 This is for Claude Code only, and off until you turn on "Message bubble" in the settings
 ([more](docs/guide.md#messages)).
 
+## Hear answers, and answer by voice
+
+With Read aloud on, each finished answer is read in its animal's voice by a text to speech server on
+your machine. Click the animal to hear it. With the walkie talkie (Linux) you answer by voice too,
+from a shortcut or a game controller, without going to the terminal.
+
+<p align="center">
+  <img src="docs/voice.png" alt="an agentimal with an answer to hear, playing it, waiting for a reply, listening, writing your words down, and a reply that did not go" width="466">
+</p>
+
+Both are off until you turn them on in the settings, and need a server for the voices ([read
+aloud](docs/guide.md#read-aloud), [walkie talkie](docs/guide.md#walkie-talkie)).
+
 ## Know how much of your plan is left
 
 The sky follows your 5 hour limit: the more you have used, the later in the day. A ring marks where
@@ -111,7 +124,7 @@ The cog in the panel opens the settings. Colors and a few more options are in th
 [config file](docs/guide.md#config).
 
 <p align="center">
-  <img src="docs/settings.png" alt="settings window with cards for sounds, when to show, the pill, panel and usage, and the field guide" width="640">
+  <img src="docs/settings.png" alt="settings window with cards for sounds, when to show, answers and replies, the pill, the panel and usage, and the field guide" width="640">
 </p>
 
 ## Install
@@ -162,6 +175,8 @@ Bind these to global shortcuts ([how](docs/guide.md#platforms)):
 | --- | --- |
 | `agentimals jump` | go to the session that most needs you, again for the next |
 | `agentimals toggle` | open or close the panel |
+| `agentimals listen` | hear the next answer, or stop the one playing |
+| `agentimals talk` | answer by voice: press to talk, again to send |
 | `agentimals autohide` | stay hidden until a session needs you, on or off |
 | `agentimals mute` | sounds on or off |
 

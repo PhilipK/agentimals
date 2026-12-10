@@ -255,13 +255,14 @@ next to the socket/state file) and leaves the config flags as they are.
 
 ## Read aloud
 
-Off by default. With `read_aloud` on, the answer that ends each turn is read by a text to speech
-server as it lands, but nothing plays until you ask: an animal with an answer you have not heard
-shows sound waves beside its head. Click it to jump to its terminal and hear the answer. A hovered
-panel row of a finished session has a speaker button where working rows have the message bubble:
-it plays the answer again, or stops it while it plays. `agentimals listen` plays the first answer
-you have not heard, or stops the one playing, for a global shortcut. One answer plays at a time,
-and a new prompt (or the session ending) throws its answer away.
+Off by default. With Read aloud on (in the [settings](#settings), or `read_aloud` in the config),
+the answer that ends each turn is read by a text to speech server as it lands, but nothing plays
+until you ask: an animal with an answer you have not heard shows sound waves beside its head. Click
+it to jump to its terminal and hear the answer. A hovered panel row of a finished session has a
+speaker button where working rows have the message bubble: it plays the answer again, or stops it
+while it plays. `agentimals listen`, for a global shortcut, stops the answer playing, else plays the
+first one you have not heard, else the last one again. One answer plays at a time, and a new prompt
+(or the session ending) throws its answer away.
 
 Better still, the agent writes a version to be heard: during its turn it runs
 `agentimals say "..."` (or pipes the text in), and that is read when the turn ends, in place of its
@@ -285,7 +286,7 @@ on this machine. To set it up:
    `docker run -d --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest`,
    or from its source as a service of your own. The CPU version is fast enough: a few seconds of
    speech takes well under a second on a desktop processor.
-2. Turn on `read_aloud` in the config.
+2. Turn on Read aloud in the settings.
 
 Without a server nothing is read, no animal shows sound waves, and the overlay's log says why.
 Linux plays answers with `pw-play` (PipeWire), macOS with `afplay`, Windows through the system's
@@ -356,7 +357,7 @@ go, like a real walkie talkie:
 
 | Button | Tap | Hold |
 | --- | --- | --- |
-| `pad_listen` | play the next answer not heard; tap while one plays to stop it; with nothing new, the last one again | after a moment, a roll call: who needs you, who is done, who is at work |
+| `pad_listen` | as `agentimals listen`: stop the answer playing, else play the next one, else the last again | after a moment, a roll call: who needs you, who is done, who is at work |
 | `pad_talk` | (let go too soon: nothing is sent) | talk while you hold it, send when you let go; it cuts short an answer that plays and answers that one |
 
 Tap `pad_listen` while you hold `pad_talk` to throw the recording away. A sent reply plays the
@@ -390,8 +391,9 @@ machine, and `pw-record` (PipeWire) to record, so for now it works on Linux only
 1. Run Speaches, for example with Docker:
    `docker run -d --restart unless-stopped -p 127.0.0.1:8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu`,
    and fetch the model once: `curl -X POST http://127.0.0.1:8000/v1/models/Systran/faster-whisper-small`.
-2. Turn on "Walkie talkie" in settings (or `walkie` in the config), and run `agentimals install`
-   again for the background hook.
+2. Turn on Walkie talkie in the settings (or `walkie` in the config). If agentimals was installed
+   before the walkie talkie came along, run `agentimals install` again for its background hook; the
+   settings dim the switch and say so while it is missing.
 
 ```json
 {
@@ -435,8 +437,9 @@ new event clears it. Set `stuck_after_mins` to `0` to turn it off.
 ## Settings
 
 Click the cog in the expanded panel (or run `agentimals settings`) for a settings window with every
-option the overlay reacts to, all in view at once: sounds, when the pill shows, its place, look and
-style, the panel and usage, and a field guide to give repositories their animals. Point at a setting to read what it does at the bottom. A dimmed one has no
+option the overlay reacts to, all in view at once: sounds, when the pill shows, answers and replies
+(read aloud, walkie talkie, messages), its place, look and style, the panel and usage, and a field
+guide to give repositories their animals. Point at a setting to read what it does at the bottom. A dimmed one has no
 effect as things are set, and the bottom line says why; it can still be changed. Changes apply right away, no restart. They are written to the config file
 below, keeping everything else in it, and mute and auto hide flip the same runtime switches as
 `agentimals mute` and `agentimals autohide`. Colors and the margin are only in the file; "Open
@@ -532,7 +535,7 @@ agentimals status     # sessions the daemon knows, as JSON
 agentimals statusline # status line wrapper set up by install: forwards usage limits
 agentimals toggle     # expand/collapse the panel; bind to a global shortcut
 agentimals jump       # focus the session that most needs you, again for the next; bind to a global shortcut
-agentimals listen     # play the first answer read aloud you have not heard, or stop it; see read aloud
+agentimals listen     # stop the answer playing, else play the next one, else the last again; see read aloud
 agentimals say TEXT   # from a Claude Code turn: read TEXT (or stdin) aloud for it instead of the answer
 agentimals talk       # start a spoken reply to the session you heard last, or stop and send it; see walkie talkie
 agentimals wait       # the walkie talkie's background Stop hook; not for use by hand
@@ -540,6 +543,8 @@ agentimals autohide   # toggle auto hide mode; bind to a global shortcut
 agentimals mute       # mute or unmute all sounds; bind to a global shortcut
 agentimals settings   # open the settings window (same as the cog in the panel)
 agentimals quit       # stop the daemon
+agentimals install    # add the hooks and the status line wrapper, start the daemon at login
+agentimals uninstall  # take them out again
 agentimals --version  # print the version (also -V)
 ```
 
@@ -617,8 +622,10 @@ float the pill on screen as on Linux, at full size and draggable.
 
 ## Safety
 
-agentimals has no network code and needs no special rights; on macOS iTerm2 tab switching asks for
-one. Its hooks never answer a permission prompt: they print nothing at all, unless
+agentimals needs no special rights; on macOS iTerm2 tab switching asks for one. It goes on the
+network only for [read aloud](#read-aloud) and the [walkie talkie](#walkie-talkie), both off by
+default: they hand answers and your recordings to the speech servers in the config through `curl`,
+which are on this machine unless you point them elsewhere. Its hooks never answer a permission prompt: they print nothing at all, unless
 [messages](#messages) or the [walkie talkie](#walkie-talkie) are on and one is waiting.
 `agentimals wait` hands Claude only a reply you spoke, and only to the session you were talking to.
 

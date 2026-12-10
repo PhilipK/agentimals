@@ -8,7 +8,9 @@ use agentimals::config::{Art, Config, Corner, Large, Layout};
 use agentimals::limits::{Hit, Window};
 use agentimals::overlay::Core;
 use agentimals::render::{Fonts, Painter, Palette, Rgba};
-use agentimals::session::{Agent, Busy, Compaction, Denial, Exit, Session, State, Status, Subagent, Task, TaskState};
+use agentimals::session::{
+    Agent, Busy, Compaction, Denial, Exit, Session, Speech, State, Status, Subagent, Task, TaskState, Walk,
+};
 use agentimals::windows::message;
 use agentimals::windows::settings::{self, Home, Model};
 use std::fs::File;
@@ -684,6 +686,40 @@ fn limits() {
     save_png(&scene, "limits.png");
 }
 
+/// Hearing an answer and replying to it by voice, one step per cell.
+fn voice() {
+    let done = |speech: Option<Speech>, walkie: Option<Walk>, seen: bool| {
+        let mut s = session("s", "api", "Demo", Status::Done, "Done", 20_000, seen);
+        (s.speech, s.walkie) = (speech, walkie);
+        s
+    };
+    let cases = [
+        ("answer to hear", "click it, or agentimals listen", done(Some(Speech::Unheard), None, false)),
+        ("playing", "click again to stop", done(Some(Speech::Playing), None, true)),
+        ("can reply", "agentimals talk", done(Some(Speech::Heard), Some(Walk::CanReply), true)),
+        ("listening", "talk, then press again", done(None, Some(Walk::Listening), true)),
+        ("writing it down", "your words go to Claude", done(None, Some(Walk::Writing), true)),
+        ("did not go", "the reason is in the log", done(None, Some(Walk::Failed), true)),
+    ];
+    let cell_w = 150.0;
+    let (w, h) = (cell_w * 3.0 + 16.0, 2.0 * 92.0 + 12.0);
+    let mut scene = backdrop_plain(w, h);
+    let mut fonts = Fonts::load();
+    for (i, (caption, note, s)) in cases.into_iter().enumerate() {
+        let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+        let mut core = demo(Config::default(), state(vec![s], None));
+        core.demo_pose(false, None, None, 0.3);
+        let ((pw, ph), pix) = overlay(&mut core);
+        let cx = 8.0 + col * cell_w + cell_w / 2.0;
+        let top = 14.0 + row * 92.0;
+        place(&mut scene, &pix, cx - pw / 2.0, top);
+        let mut p = Painter { pix: &mut scene, scale: SCALE, fonts: &mut fonts, pal: Palette::default() };
+        centered(&mut p, caption, cx, top + ph + 19.0, 12.0, TEXT);
+        centered(&mut p, note, cx, top + ph + 34.0, 10.0, SUBTLE);
+    }
+    save_png(&scene, "voice.png");
+}
+
 /// The badges a working animal wears, one per kind of work.
 fn badges() {
     let all = badge::ALL.into_iter().filter(|(b, _)| !matches!(b, Busy::Compact | Busy::Quiet));
@@ -1097,6 +1133,7 @@ fn main() {
     art::icon(256).unwrap().save_png("docs/icon.png").unwrap();
     limits();
     badges();
+    voice();
     panel();
     layouts();
     large();
