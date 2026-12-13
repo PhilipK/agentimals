@@ -26,7 +26,7 @@ path = "src/bin/agentimalsd.rs"
 ab_glyph_rasterizer = "0.1.10"
 ttf-parser = "0.25.1"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tiny-skia = "0.12.0"
 # The settings window (`agentimals settings`): a normal desktop window on every platform.
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
