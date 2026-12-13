@@ -22,6 +22,8 @@ pub mod limits;
 mod migrate;
 pub mod overlay;
 mod platform;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod player;
 mod private;
 mod proc;
 pub mod render;
@@ -59,5 +61,6 @@ pub fn run_message(session: &str) -> Result<(), String> {
 pub fn run_daemon() -> Result<(), String> {
     migrate::run();
     gamepad::start();
+    headset::start();
     platform::run()
 }

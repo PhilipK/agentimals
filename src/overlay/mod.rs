@@ -428,6 +428,9 @@ impl Core {
         if self.speaker.poll(self.cfg.speech_volume) {
             self.speech_changed();
         }
+        if self.live {
+            crate::headset::set_uses(self.headset_uses());
+        }
         let ms = self.clock.now_ms();
         if self.leaving.iter().any(|s| art::gone(s, ms)) {
             self.leaving.retain(|s| !art::gone(s, ms));
