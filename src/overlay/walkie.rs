@@ -124,6 +124,23 @@ impl Walkie {
         matches!(self.talk, Talk::Recording { .. })
     }
 
+    /// As if the headset had just started recording a reply to session `to`, heard so far by `ear`.
+    #[cfg(all(test, unix))]
+    pub(super) fn records(&mut self, to: &str, ear: Ear, since: Instant) {
+        let rec = Recording::stand_in(std::path::Path::new("/nowhere/talk.wav"));
+        let (to, ear) = (to.to_string(), Box::new(ear));
+        self.talk = Talk::Recording { to, rec, since, ear, called: None, hands_free: true };
+    }
+
+    /// Whether the animal called, and whether the user was heard talking.
+    #[cfg(all(test, unix))]
+    pub(super) fn called_and_spoke(&self) -> Option<(bool, bool)> {
+        match &self.talk {
+            Talk::Recording { called, ear, .. } => Some((called.is_some(), ear.spoke())),
+            _ => None,
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn waits(&self, id: &str) -> bool {
         self.waiting.contains_key(id)
@@ -250,7 +267,13 @@ impl Core {
     pub(super) fn headset(&mut self, tap: Tap) {
         let uses = self.headset_uses();
         match tap {
-            Tap::Play | Tap::Previous if uses.send => self.talk(),
+            // Before the call nothing can have been said: the user tapped again as nothing seemed to
+            // happen.
+            Tap::Play | Tap::Previous if uses.send => {
+                if matches!(self.walkie.talk, Talk::Recording { called: Some(_), .. }) {
+                    self.talk();
+                }
+            }
             Tap::Play if uses.stop || uses.play => {
                 if !self.speaker.stop() {
                     self.play_first_unheard();
@@ -413,11 +436,15 @@ impl Core {
         match step(*hands_free, recorded, called.map(|at| now.duration_since(at)), ear) {
             Step::Wait => {}
             Step::Call => {
-                ear.called();
                 *called = Some(now);
+                // Muted, there is no call to wait for, nor one to mistake for the user.
+                if self.muted {
+                    return;
+                }
+                ear.called();
                 // In the voice of the one listening.
                 let to = to.clone();
-                if !self.muted {
+                if self.live {
                     crate::sound::play(Alert::NeedsInput, self.voice_of(Some(&to)), self.cfg.volume);
                 }
             }

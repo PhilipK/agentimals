@@ -341,3 +341,35 @@ fn an_answer_playing_can_be_stopped_and_answered() {
     let uses = core.headset_uses();
     assert!(uses.stop && !uses.reply);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_tap_before_the_call_sends_nothing_yet() {
+    let mut core = worn_core();
+    core.cfg.transcribe_url = "http://127.0.0.1:9/none".into();
+    core.walkie.records("s0", ear(&[(0.5, 0)]), std::time::Instant::now());
+    for tap in [Tap::Previous, Tap::Play] {
+        core.headset(tap);
+        assert_eq!(core.walkie.called_and_spoke(), Some((false, false)), "still recording");
+    }
+    assert!(core.headset_uses().send, "the music does not get it either");
+    core.walkie.records("s0", ear(&[(0.1, 3)]), std::time::Instant::now());
+    core.tick_walkie();
+    assert_eq!(core.walkie.called_and_spoke(), Some((true, false)));
+    core.headset(Tap::Play);
+    assert!(!core.walkie.recording());
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_call_to_hear_what_was_said_early_counts() {
+    let said_early = || ear(&[(0.5, 5000)]);
+    let mut core = worn_core();
+    core.walkie.records("s0", said_early(), std::time::Instant::now());
+    core.tick_walkie();
+    assert_eq!(core.walkie.called_and_spoke(), Some((true, false)));
+    core.muted = true;
+    core.walkie.records("s0", said_early(), std::time::Instant::now());
+    core.tick_walkie();
+    assert_eq!(core.walkie.called_and_spoke(), Some((true, true)));
+}

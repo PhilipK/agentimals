@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const INTERFACE: &str = "org.mpris.MediaPlayer2.Player";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// A running player. One that is neither playing nor paused is stopped.
 #[derive(Clone, Debug)]
@@ -24,7 +25,7 @@ pub fn players() -> Vec<Player> {
     names(&listed)
         .into_iter()
         .map(|name| {
-            let status = status(&busctl(&["get-property", &name, PATH, INTERFACE, "PlaybackStatus"]));
+            let status = status(&busctl(&["call", &name, PATH, PROPERTIES, "Get", "ss", INTERFACE, "PlaybackStatus"]));
             let is = |s: &str| status.as_deref() == Some(s);
             Player { playing: is("Playing"), paused: is("Paused"), name }
         })
@@ -51,7 +52,7 @@ pub fn press(name: &str, tap: Tap) {
 }
 
 /// What `busctl` prints for `args`; nothing when it fails. It gives up on a player that does not
-/// answer after a second.
+/// answer after a second, but only for `call`: its `get-property` waits 25 seconds whatever it is told.
 fn busctl(args: &[&str]) -> Vec<u8> {
     let mut cmd = Command::new("busctl");
     cmd.args(["--user", "--timeout=1", "--json=short"]).args(args);
@@ -66,10 +67,10 @@ fn names(json: &[u8]) -> Vec<String> {
     all.filter(|n| n.strip_prefix(PREFIX).is_some_and(|who| who != "playerctld")).map(str::to_string).collect()
 }
 
-/// The text of a property.
+/// The text in the answer to a property's `Get`.
 fn status(json: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(json).ok()?;
-    v["data"].as_str().map(str::to_string)
+    v["data"][0]["data"].as_str().map(str::to_string)
 }
 
 #[cfg(test)]
@@ -89,7 +90,7 @@ mod tests {
 
     #[test]
     fn the_status_is_read() {
-        assert_eq!(status(br#"{"type":"s","data":"Playing"}"#).as_deref(), Some("Playing"));
+        assert_eq!(status(br#"{"type":"v","data":[{"type":"s","data":"Playing"}]}"#).as_deref(), Some("Playing"));
         assert_eq!(status(b""), None);
     }
 

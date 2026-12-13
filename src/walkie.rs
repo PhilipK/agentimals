@@ -55,6 +55,12 @@ pub fn record(path: &Path) -> Result<Recording, String> {
 }
 
 impl Recording {
+    /// A recording of nothing, for a minute.
+    #[cfg(all(test, unix))]
+    pub(crate) fn stand_in(path: &Path) -> Recording {
+        Recording { child: Command::new("sleep").arg("60").spawn().unwrap(), path: path.to_path_buf() }
+    }
+
     /// Stop recording and return the file. An interrupt lets the recorder finish the WAV header.
     pub fn finish(mut self) -> PathBuf {
         #[cfg(unix)]
