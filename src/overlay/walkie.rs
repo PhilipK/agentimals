@@ -3,6 +3,7 @@
 
 use super::Core;
 use super::messages::can_message;
+use crate::ear::Ear;
 use crate::gamepad::Pad;
 use crate::session::{Alert, Busy, Speech, Status, Walk};
 use crate::walkie::Recording;
@@ -23,6 +24,16 @@ const SHORTEST_TALK: Duration = Duration::from_millis(400);
 
 /// A controller's listen button held this long asks who needs the user.
 const ROLL_CALL_AFTER: Duration = Duration::from_millis(600);
+
+/// The animal calls this long into a recording at the latest. A Bluetooth headset takes a second or
+/// two to switch its microphone on, and gives digital silence until then.
+const CALL_BY: Duration = Duration::from_secs(2);
+
+/// A hands free reply goes after this long a silence.
+const QUIET_SENDS: Duration = Duration::from_millis(2500);
+
+/// A hands free reply is dropped with nothing said this long after the call.
+const NOTHING_SAID: Duration = Duration::from_secs(6);
 
 /// How long a reply that did not go shows so.
 const FAILED_SHOWS: Duration = Duration::from_millis(2500);
@@ -49,11 +60,36 @@ enum Talk {
         to: String,
         rec: Recording,
         since: Instant,
+        ear: Box<Ear>,
+        /// When the animal called: the user can talk from there on.
+        called: Option<Instant>,
+        /// No button says when the user is done: it sends itself once they stop talking.
+        hands_free: bool,
     },
     Writing {
         to: String,
         done: Written,
     },
+}
+
+/// What a recording is ready for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    Wait,
+    /// Have the animal call: the microphone is live.
+    Call,
+    Send,
+    Drop,
+}
+
+/// What a recording that has run for `recorded` is ready for, `called` after the animal's call.
+pub(super) fn step(hands_free: bool, recorded: Duration, called: Option<Duration>, ear: &Ear) -> Step {
+    match called {
+        None if ear.live() || recorded >= CALL_BY => Step::Call,
+        Some(_) if hands_free && ear.spoke() && ear.quiet() >= QUIET_SENDS => Step::Send,
+        Some(since) if hands_free && !ear.spoke() && since >= NOTHING_SAID => Step::Drop,
+        _ => Step::Wait,
+    }
 }
 
 /// Finished turns waiting for a reply, and the reply being made.
@@ -77,6 +113,11 @@ pub(super) struct Walkie {
 }
 
 impl Walkie {
+    /// Whether the user is being recorded.
+    pub(super) fn recording(&self) -> bool {
+        matches!(self.talk, Talk::Recording { .. })
+    }
+
     #[cfg(test)]
     pub(super) fn waits(&self, id: &str) -> bool {
         self.waiting.contains_key(id)
@@ -140,7 +181,7 @@ impl Core {
             Talk::Idle if self.cfg.walkie && !self.speaker.playing() && self.play_first_unheard() => {
                 self.speech_changed();
             }
-            Talk::Idle => self.start_talking(),
+            Talk::Idle => self.start_talking(false),
         }
     }
 
@@ -153,8 +194,8 @@ impl Core {
         match (button, down) {
             (Pad::Talk, true) => {
                 if matches!(self.walkie.talk, Talk::Idle) {
-                    self.start_talking();
-                    self.walkie.talk_held = matches!(self.walkie.talk, Talk::Recording { .. });
+                    self.start_talking(false);
+                    self.walkie.talk_held = self.walkie.recording();
                 }
             }
             (Pad::Talk, false) => {
@@ -228,7 +269,8 @@ impl Core {
         lines.into_iter().map(|(_, _, line)| line).collect::<Vec<_>>().join(" ")
     }
 
-    fn start_talking(&mut self) {
+    /// Record what the user says. With `hands_free`, it sends itself when they stop talking.
+    fn start_talking(&mut self, hands_free: bool) {
         if !self.cfg.walkie {
             return self.say_so("walkie talkie is off");
         }
@@ -252,11 +294,8 @@ impl Core {
                 if to == NEW_AGENT {
                     self.flash = Some((self.clock.now(), "new agent: say what to do".into()));
                 }
-                self.walkie.talk = Talk::Recording { to: to.clone(), rec, since: self.clock.now() };
-                // In the voice of the one listening.
-                if !self.muted {
-                    crate::sound::play(Alert::NeedsInput, self.voice_of(Some(&to)), self.cfg.volume);
-                }
+                let (since, ear) = (self.clock.now(), Box::new(Ear::new(&path)));
+                self.walkie.talk = Talk::Recording { to, rec, since, ear, called: None, hands_free };
                 self.dirty = true;
             }
             Err(e) => {
@@ -292,11 +331,7 @@ impl Core {
             self.walkie.roll_called = true;
             self.roll_call();
         }
-        if let Talk::Recording { since, .. } = &self.walkie.talk
-            && now.duration_since(*since) > LONGEST_TALK
-        {
-            self.talk();
-        }
+        self.follow_recording();
         if let Talk::Writing { done, .. } = &self.walkie.talk
             && done.lock().unwrap_or_else(|p| p.into_inner()).is_some()
             && let Talk::Writing { to, done } = std::mem::take(&mut self.walkie.talk)
@@ -322,6 +357,31 @@ impl Core {
             .collect();
         for id in over {
             self.let_go(&id);
+        }
+    }
+
+    /// Have the animal call once the microphone is live, and end a recording that is over.
+    fn follow_recording(&mut self) {
+        let now = self.clock.now();
+        let Talk::Recording { to, since, ear, called, hands_free, .. } = &mut self.walkie.talk else { return };
+        let recorded = now.duration_since(*since);
+        if recorded > LONGEST_TALK {
+            return self.talk();
+        }
+        ear.poll();
+        match step(*hands_free, recorded, called.map(|at| now.duration_since(at)), ear) {
+            Step::Wait => {}
+            Step::Call => {
+                ear.called();
+                *called = Some(now);
+                // In the voice of the one listening.
+                let to = to.clone();
+                if !self.muted {
+                    crate::sound::play(Alert::NeedsInput, self.voice_of(Some(&to)), self.cfg.volume);
+                }
+            }
+            Step::Send => self.talk(),
+            Step::Drop => self.cancel_talk("nothing was said"),
         }
     }
 

@@ -11,6 +11,7 @@ mod autohide;
 pub mod cast;
 mod clock;
 pub mod config;
+mod ear;
 mod focus;
 pub mod gamepad;
 pub mod install;

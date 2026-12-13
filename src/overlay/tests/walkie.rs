@@ -1,4 +1,5 @@
 use super::*;
+use crate::overlay::walkie::{Step, step};
 use std::sync::{Arc, Mutex};
 
 /// What a waiting hook was answered: nothing yet, then its reply or None when let go.
@@ -214,4 +215,47 @@ fn a_new_agent_opens_in_the_terminal_the_last_session_ran_in() {
     let launch = core.new_agent("x");
     assert!(!launch.iterm);
     assert_eq!(launch.kitty.as_deref(), Some("unix:/kitty-1"));
+}
+
+/// An ear that has heard each of these: seconds at a level.
+fn ear(heard: &[(f32, i16)]) -> crate::ear::Ear {
+    let mut ear = crate::ear::Ear::new(std::path::Path::new("/nowhere/talk.wav"));
+    for &(n, level) in heard {
+        ear.hear(&crate::ear::tests::secs(n, level));
+    }
+    ear
+}
+
+fn secs(n: f32) -> std::time::Duration {
+    std::time::Duration::from_secs_f32(n)
+}
+
+#[test]
+fn the_animal_calls_once_the_microphone_is_live() {
+    for hands_free in [true, false] {
+        let silent = ear(&[(1.0, 0)]);
+        assert_eq!(step(hands_free, secs(1.9), None, &silent), Step::Wait);
+        assert_eq!(step(hands_free, secs(2.0), None, &silent), Step::Call);
+        assert_eq!(step(hands_free, secs(0.1), None, &ear(&[(0.1, 3)])), Step::Call);
+    }
+}
+
+#[test]
+fn a_hands_free_reply_sends_itself() {
+    let called = Some(secs(4.0));
+    let pause = ear(&[(1.0, 5000), (2.4, 0)]);
+    assert_eq!(step(true, secs(5.0), called, &pause), Step::Wait);
+    let done = ear(&[(1.0, 5000), (2.5, 0)]);
+    assert_eq!(step(true, secs(5.0), called, &done), Step::Send);
+    assert_eq!(step(false, secs(5.0), called, &done), Step::Wait);
+}
+
+#[test]
+fn a_hands_free_reply_with_nothing_said_is_dropped() {
+    let nothing = ear(&[(6.0, 200)]);
+    assert_eq!(step(true, secs(6.5), Some(secs(5.9)), &nothing), Step::Wait);
+    assert_eq!(step(true, secs(6.5), Some(secs(6.0)), &nothing), Step::Drop);
+    assert_eq!(step(false, secs(6.5), Some(secs(6.0)), &nothing), Step::Wait);
+    // Still talking.
+    assert_eq!(step(true, secs(9.0), Some(secs(8.0)), &ear(&[(8.0, 5000)])), Step::Wait);
 }

@@ -168,7 +168,9 @@ impl Core {
 
     /// How long the backend may sleep before the next `tick`.
     pub fn interval(&self) -> Duration {
-        let pace = self.pace();
+        // A recording is listened to as it goes, to call and to send in time.
+        let longest = if self.walkie.recording() { Duration::from_millis(100) } else { Duration::MAX };
+        let pace = self.pace().min(longest);
         if self.moved { pace.min(Duration::from_millis(33)) } else { pace }
     }
 
