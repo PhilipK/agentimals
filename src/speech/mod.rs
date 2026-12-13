@@ -2,6 +2,8 @@
 //! speech server as it lands, and kept until the user clicks for it.
 
 pub mod text;
+#[cfg(any(target_os = "linux", test))]
+mod wake;
 
 use crate::session::Speech;
 use std::collections::HashMap;
@@ -357,37 +359,84 @@ fn fetch(voice: &Voice, said: &str, out: &std::path::Path) -> Result<(), String>
     std::fs::rename(&part, out).map_err(|e| e.to_string())
 }
 
-/// How many seconds a WAV file plays, from its header; the bytes after it when that does not say.
-#[cfg(any(windows, test))]
-fn wav_secs(bytes: &[u8]) -> Option<f32> {
+/// Where the sound in a WAV file is.
+#[cfg(any(target_os = "linux", windows, test))]
+struct Sound {
+    /// Where it starts, right after the four bytes that say its size.
+    at: usize,
+    /// Its size in bytes as the file says it; None when it was written as it streamed, so that the
+    /// file does not know.
+    size: Option<usize>,
+    /// Samples a second, and the bytes of one for every channel.
+    rate: u32,
+    block: u16,
+}
+
+/// Find the sound in a WAV file.
+#[cfg(any(target_os = "linux", windows, test))]
+fn sound(bytes: &[u8]) -> Option<Sound> {
     if bytes.get(0..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
         return None;
     }
-    let (mut at, mut rate) = (12, None);
+    let (mut at, mut format) = (12, None);
     while at + 8 <= bytes.len() {
         let id = &bytes[at..at + 4];
         let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
         let body = at + 8;
         if id == b"fmt " {
-            rate = Some(u32::from_le_bytes(bytes.get(body + 8..body + 12)?.try_into().ok()?));
+            let rate = u32::from_le_bytes(bytes.get(body + 4..body + 8)?.try_into().ok()?);
+            let block = u16::from_le_bytes(bytes.get(body + 12..body + 14)?.try_into().ok()?);
+            format = Some((rate, block));
         } else if id == b"data" {
-            let left = bytes.len() - body;
-            // Written as it streamed: the size is unknown.
-            let size = if size == 0 || size > left { left } else { size };
-            return Some(size as f32 / rate.filter(|&r| r > 0)? as f32);
+            let (rate, block) = format.filter(|&(rate, block)| rate > 0 && block > 0)?;
+            let size = Some(size).filter(|&size| size > 0 && size <= bytes.len() - body);
+            return Some(Sound { at: body, size, rate, block });
         }
         at = body + size + (size & 1);
     }
     None
 }
 
+/// How many seconds a WAV file plays, from its header; the bytes after it when that does not say.
+#[cfg(any(windows, test))]
+fn wav_secs(bytes: &[u8]) -> Option<f32> {
+    let sound = sound(bytes)?;
+    let size = sound.size.unwrap_or(bytes.len() - sound.at);
+    Some(size as f32 / (sound.rate * u32::from(sound.block)) as f32)
+}
+
+/// A WAV file with `time` of silence ahead of its sound.
+#[cfg(any(target_os = "linux", test))]
+fn with_silence(bytes: &[u8], time: std::time::Duration) -> Option<Vec<u8>> {
+    let sound = sound(bytes)?;
+    let silence = (time.as_secs_f32() * sound.rate as f32) as usize * usize::from(sound.block);
+    let mut out = bytes[..sound.at].to_vec();
+    if let Some(size) = sound.size {
+        let grown = |size: usize| u32::try_from(size + silence).ok();
+        out[sound.at - 4..].copy_from_slice(&grown(size)?.to_le_bytes());
+        let whole = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
+        out[4..8].copy_from_slice(&grown(whole)?.to_le_bytes());
+    }
+    out.resize(sound.at + silence, 0);
+    out.extend(&bytes[sound.at..]);
+    Some(out)
+}
+
 #[cfg(not(windows))]
 mod player {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
 
-    /// A player process.
-    pub struct Playing(Child);
+    /// A player process, and the file made for it alone, if any.
+    pub struct Playing(Child, Option<PathBuf>);
+
+    impl Drop for Playing {
+        fn drop(&mut self) {
+            if let Some(made) = &self.1 {
+                let _ = std::fs::remove_file(made);
+            }
+        }
+    }
 
     impl Playing {
         pub fn finished(&mut self) -> bool {
@@ -403,7 +452,26 @@ mod player {
     /// Something that plays nothing for a minute.
     #[cfg(test)]
     pub fn stand_in() -> Playing {
-        Playing(Command::new("sleep").arg("60").spawn().unwrap())
+        Playing(Command::new("sleep").arg("60").spawn().unwrap(), None)
+    }
+
+    /// The clip at `path` with silence ahead, for a headset to wake up in, if it goes to one that
+    /// sleeps.
+    #[cfg(target_os = "linux")]
+    fn led(path: &Path) -> Option<PathBuf> {
+        /// How long the headset gets. Too short and it misses the first word.
+        const WAKING: std::time::Duration = std::time::Duration::from_millis(800);
+        if !super::wake::headset_sleeps() {
+            return None;
+        }
+        let led = path.with_extension("led.wav");
+        std::fs::write(&led, super::with_silence(&std::fs::read(path).ok()?, WAKING)?).ok()?;
+        Some(led)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn led(_path: &Path) -> Option<PathBuf> {
+        None
     }
 
     pub fn play(path: &Path, volume: f32) -> std::io::Result<Playing> {
@@ -414,8 +482,10 @@ mod player {
         } else {
             cmd.args(["--volume", &volume]);
         }
-        cmd.arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        cmd.spawn().map(Playing)
+        let led = led(path);
+        cmd.arg(led.as_deref().unwrap_or(path));
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.spawn().map(|child| Playing(child, led))
     }
 }
 
@@ -597,5 +667,30 @@ mod tests {
         w[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(wav_secs(&w), Some(2.0));
         assert_eq!(wav_secs(b"nope"), None);
+    }
+
+    /// A WAV file of mono 16 bit `samples`, 1000 a second, its size said to be `size`.
+    fn wav(samples: &[i16], size: u32) -> Vec<u8> {
+        let mut w = b"RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00".to_vec();
+        w.extend(1_000u32.to_le_bytes());
+        w.extend(2_000u32.to_le_bytes());
+        w.extend([2, 0, 16, 0]);
+        w.extend(b"data");
+        w.extend(size.to_le_bytes());
+        w.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+        w
+    }
+
+    #[test]
+    fn silence_goes_ahead_of_what_is_said() {
+        let half = std::time::Duration::from_millis(500);
+        let mut said = vec![0i16; 500];
+        said.extend([7; 100]);
+        let led = with_silence(&wav(&[7; 100], 200), half).unwrap();
+        assert_eq!(led[40..], wav(&said, 1_200)[40..]);
+        assert_eq!(wav_secs(&led), Some(0.6));
+        // Streamed: the size stays unknown.
+        assert_eq!(with_silence(&wav(&[7; 100], u32::MAX), half).unwrap()[40..], wav(&said, u32::MAX)[40..]);
+        assert_eq!(with_silence(b"nope", half), None);
     }
 }
