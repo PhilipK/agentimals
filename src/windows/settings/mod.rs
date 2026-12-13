@@ -82,6 +82,7 @@ pub enum Item {
     Branch,
     ReadAloud,
     Walkie,
+    Headset,
     Messages,
     Limit,
     LimitLevels,
@@ -241,6 +242,9 @@ impl Item {
                 "Click an animal to hear its answer, from a text to speech server",
                 toggle!(read_aloud),
             ),
+            Item::Headset => {
+                row("Headset buttons", "Tap your earbuds to hear an answer, and to reply", toggle!(headset))
+            }
             Item::Walkie => row("Walkie talkie", "Answer Claude by voice with agentimals talk", toggle!(walkie)),
             Item::Limit => row(
                 "Plan usage",
@@ -276,9 +280,9 @@ fn columns() -> [Vec<(&'static str, Vec<Item>)>; 2] {
     }
     let panel = vec![Item::PanelOnHover, Item::Branch, Item::Limit, Item::LimitLevels];
     let mut talk = vec![Item::ReadAloud, Item::Messages];
-    // Only Linux can record a spoken reply, for now.
+    // Only Linux can record a spoken reply and read a headset's buttons, for now.
     if cfg!(target_os = "linux") {
-        talk.insert(1, Item::Walkie);
+        talk.splice(1..1, [Item::Walkie, Item::Headset]);
     }
     [
         vec![("SOUNDS", sounds), ("WHEN TO SHOW", show), ("ANSWERS AND REPLIES", talk)],
@@ -411,6 +415,8 @@ pub struct Model {
     pub picked: Option<Animal>,
     /// Claude Code runs the hook the walkie talkie answers through.
     pub walkie_hooked: bool,
+    /// The udev rule that lets headset buttons be read is there.
+    pub headset_allowed: bool,
 }
 
 /// A repository and whose home it is.
@@ -453,6 +459,7 @@ impl Model {
             repos: homes(&cfg, &Book::load().repos()),
             picked: None,
             walkie_hooked: crate::install::walkie_hooked(),
+            headset_allowed: crate::headset::allowed(),
             cfg,
             error,
         }
@@ -489,6 +496,8 @@ impl Model {
             Item::LimitLevels if !c.show_session_limit => Some("plan usage is off"),
             // Hovering the menu bar is the way to the panel there.
             Item::PanelOnHover if cfg!(target_os = "macos") && c.menu_bar => Some("the menu bar is on"),
+            Item::Headset if !c.read_aloud => Some("Read aloud is off"),
+            Item::Headset if !self.headset_allowed => Some("its rule is missing: see the guide"),
             Item::Walkie if !self.walkie_hooked => Some("its hook is missing: agentimals install"),
             _ => None,
         }
@@ -823,7 +832,16 @@ mod tests {
         let home = |name: &str, animal| Home { name: name.into(), pin: name.into(), animal };
         let repos = vec![home("web", Animal::Fox), home("api", Animal::Duck)];
         let cfg = Config::default();
-        Model { cfg, auto_hide: false, muted: false, error: None, repos, picked: None, walkie_hooked: true }
+        Model {
+            cfg,
+            auto_hide: false,
+            muted: false,
+            error: None,
+            repos,
+            picked: None,
+            walkie_hooked: true,
+            headset_allowed: true,
+        }
     }
 
     #[test]
@@ -849,6 +867,8 @@ mod tests {
         assert_eq!(m.apply(Hit::Toggle(Item::ReadAloud)), Some(Change::Config("read_aloud", Value::Bool(true))));
         assert!(!m.on(Item::Walkie));
         assert_eq!(m.apply(Hit::Toggle(Item::Walkie)), Some(Change::Config("walkie", Value::Bool(true))));
+        assert!(!m.on(Item::Headset));
+        assert_eq!(m.apply(Hit::Toggle(Item::Headset)), Some(Change::Config("headset", Value::Bool(true))));
         assert!(!m.on(Item::Messages));
         assert_eq!(m.apply(Hit::Toggle(Item::Messages)), Some(Change::Config("messages", Value::Bool(true))));
         assert!(m.on(Item::Messages));
@@ -995,6 +1015,7 @@ mod tests {
         let mut inert = model();
         inert.cfg.show_session_limit = false;
         inert.walkie_hooked = false;
+        (inert.cfg.read_aloud, inert.headset_allowed) = (true, false);
         let mut muted = model();
         (muted.muted, muted.auto_hide) = (true, true);
         let room = link_box(&fonts, height()).0 - 12.0 - PAD;
@@ -1050,6 +1071,13 @@ mod tests {
         assert_eq!(m.inert(Item::Walkie), None);
         m.walkie_hooked = false;
         assert!(footer_note(&m, Some(Item::Walkie)).0.ends_with("its hook is missing: agentimals install."));
+
+        m.cfg.read_aloud = false;
+        assert!(footer_note(&m, Some(Item::Headset)).0.ends_with("No effect while Read aloud is off."));
+        (m.cfg.read_aloud, m.headset_allowed) = (true, false);
+        assert!(footer_note(&m, Some(Item::Headset)).0.ends_with("its rule is missing: see the guide."));
+        m.headset_allowed = true;
+        assert_eq!(m.inert(Item::Headset), None);
 
         assert_eq!(footer_note(&m, None).1, Note::Idle);
         m.error = Some("expected value".into());

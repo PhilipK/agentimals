@@ -334,8 +334,8 @@ done, and `agentimals talk` does the rest, one press at a time:
 
 1. With an answer you have not heard, it plays it (as `agentimals listen` would).
 2. Pressed while that plays, or when there is nothing to hear, it starts recording, and the animal
-   you talk to calls once. It is the one you heard last, else the one that finished last. Wait for
-   the call before you speak.
+   you talk to calls once your microphone is live, which takes a Bluetooth headset a second or two.
+   It is the one you heard last, else the one that finished last. Wait for the call before you speak.
 3. Pressed again, it sends. A speech to text server turns your words into text, and the pill shows
    them for a few seconds, so you can catch a misheard word.
 
@@ -379,7 +379,42 @@ game uses. Only game controllers are read (devices with a joystick handler), nev
 mice, and only those two buttons; 0 turns one off. Controllers that come and go are found within a
 few seconds. Nothing is typed into a window, so your reply cannot land in a game or the wrong tab.
 
-How it gets in: a finished turn's Stop hook keeps running in the background (`agentimals wait`,
+### With a headset
+
+On Linux, the buttons of Bluetooth earbuds or headphones work too, with Headset buttons on in the
+settings (or `headset` in the config). On many earbuds, play is a double tap and previous a triple
+tap:
+
+| Button | When | Does |
+| --- | --- | --- |
+| Play or pause | an answer is playing | stops it |
+| Play or pause | music is playing | pauses it |
+| Play or pause | no music, and an answer is waiting | plays it, the oldest first |
+| Previous | an answer is playing | starts a reply to it |
+| Previous | no music, and an answer ended less than a minute ago | starts a reply to it |
+| Any | any other time | goes to your music |
+
+Wait for the animal's call, then talk. The reply goes by itself after two and a half seconds of
+silence, as many headsets keep their buttons to themselves while the microphone is on. Say nothing
+for six seconds and it is dropped.
+
+Hearing answers needs `read_aloud`, and replying needs `walkie`. Music is any player the desktop can
+control (MPRIS), a video in a browser too, found through systemd's `busctl`.
+
+Linux lets only root read these buttons, so it takes a rule, once:
+
+```sh
+echo 'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="* (AVRCP)", TAG+="uaccess"' |
+  sudo tee /etc/udev/rules.d/70-agentimals-headset.rules
+sudo udevadm control --reload
+```
+
+Then disconnect the headset and connect it again. agentimals takes the buttons only while one has a
+use, and leaves them to the desktop the rest of the time.
+
+### How it works
+
+A finished turn's Stop hook keeps running in the background (`agentimals wait`,
 with Claude Code's `asyncRewake`), so the turn ends as usual and the terminal stays free. Your
 reply makes the hook exit with code 2, and Claude Code wakes the session with its words. That has
 limits:
@@ -412,6 +447,7 @@ machine, and `pw-record` (PipeWire) to record, so for now it works on Linux only
   "transcribe_model": "Systran/faster-whisper-small",
   "pad_listen": 306,
   "pad_talk": 309,
+  "headset": false,
   "new_agent_command": [],
   "new_agent_dir": null
 }
@@ -449,7 +485,7 @@ new event clears it. Set `stuck_after_mins` to `0` to turn it off.
 
 Click the cog in the expanded panel (or run `agentimals settings`) for a settings window with every
 option the overlay reacts to, all in view at once: sounds, when the pill shows, answers and replies
-(read aloud, walkie talkie, messages), its place, look and style, the panel and usage, and a field
+(read aloud, walkie talkie, headset buttons, messages), its place, look and style, the panel and usage, and a field
 guide to give repositories their animals. Point at a setting to read what it does at the bottom. A dimmed one has no
 effect as things are set, and the bottom line says why; it can still be changed. Changes apply right away, no restart. They are written to the config file
 below, keeping everything else in it, and mute and auto hide flip the same runtime switches as
@@ -500,6 +536,7 @@ shows it and saves nothing until it is fixed.
   "transcribe_model": "Systran/faster-whisper-small",
   "pad_listen": 306,
   "pad_talk": 309,
+  "headset": false,
   "new_agent_command": [],
   "new_agent_dir": null,
   "colors": {
@@ -635,7 +672,9 @@ float the pill on screen as on Linux, at full size and draggable.
 
 ## Safety
 
-agentimals needs no special rights; on macOS iTerm2 tab switching asks for one. It goes on the
+agentimals needs no special rights; on macOS iTerm2 tab switching asks for one, and on Linux
+[headset buttons](#with-a-headset) take a udev rule, which lets your programs read the buttons of
+Bluetooth headsets and nothing else. It goes on the
 network only for [read aloud](#read-aloud) and the [walkie talkie](#walkie-talkie), both off by
 default: they hand answers and your recordings to the speech servers in the config through `curl`,
 which are on this machine unless you point them elsewhere. Its hooks never answer a permission prompt: they print nothing at all, unless

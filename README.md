@@ -69,7 +69,7 @@ This is for Claude Code only, and off until you turn on "Message bubble" in the 
 
 With Read aloud on, each finished answer is read in its animal's voice by a text to speech server on
 your machine. Click the animal to hear it. With the walkie talkie (Linux) you answer by voice too,
-from a shortcut or a game controller, without going to the terminal.
+from a shortcut, a game controller or your earbuds, without going to the terminal.
 
 <p align="center">
   <img src="docs/voice.png" alt="an agentimal with an answer to hear, playing it, waiting for a reply, listening, writing your words down, and a reply that did not go" width="466">

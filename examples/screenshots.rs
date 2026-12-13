@@ -1078,7 +1078,16 @@ fn settings_window() {
         |name: &str| Home { name: name.into(), pin: name.into(), animal: Animal::by_name(animal_of(name)).unwrap() };
     let repos = ["webapp", "api", "docs", "infra"].map(home).to_vec();
     let picked = Animal::by_name("duck");
-    let model = Model { cfg, auto_hide: false, muted: false, error: None, repos, picked, walkie_hooked: true };
+    let model = Model {
+        cfg,
+        auto_hide: false,
+        muted: false,
+        error: None,
+        repos,
+        picked,
+        walkie_hooked: true,
+        headset_allowed: true,
+    };
     let mut win = Pixmap::new((ww * SCALE) as u32, (wh * SCALE) as u32).unwrap();
     let mut p = Painter { pix: &mut win, scale: SCALE, fonts: &mut fonts, pal };
     settings::draw(&mut p, &model, None, ww, wh);
