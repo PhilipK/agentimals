@@ -270,6 +270,7 @@ impl Core {
             }
             Request::Talk => self.talk(),
             Request::Pad { button, down } => self.pad(button, down),
+            Request::Headset { tap } => self.headset(tap),
             Request::AutoHide => {
                 self.auto_hide = !self.auto_hide;
                 autohide::save(&autohide_path(), self.auto_hide);

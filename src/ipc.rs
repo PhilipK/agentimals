@@ -65,6 +65,10 @@ pub enum Request {
         button: crate::gamepad::Pad,
         down: bool,
     },
+    /// A tap on a Bluetooth headset that is for an agent.
+    Headset {
+        tap: crate::headset::Tap,
+    },
     /// Stop the daemon.
     Quit,
 }

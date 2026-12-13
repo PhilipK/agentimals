@@ -274,6 +274,9 @@ pub struct Config {
     /// 8BitDo Ultimate 2C (`BTN_C`, `BTN_Z`), which games leave alone.
     pub pad_listen: u16,
     pub pad_talk: u16,
+    /// Linux: a Bluetooth headset's play button plays the next answer, and its previous button
+    /// starts a reply to the one just heard. The buttons stay the music's the rest of the time.
+    pub headset: bool,
     /// Walkie talkie: what talking with nobody to answer starts a new agent with, `{dir}` and
     /// `{prompt}` filled in, such as `["wezterm", "start", "--cwd", "{dir}", "claude", "{prompt}"]`.
     /// Empty: `claude` in a new tab of the kitty or iTerm2 the last session ran in, else a new kitty
@@ -327,6 +330,7 @@ impl Default for Config {
             transcribe_model: "Systran/faster-whisper-small".into(),
             pad_listen: 306,
             pad_talk: 309,
+            headset: false,
             new_agent_command: Vec::new(),
             new_agent_dir: None,
             colors: Palette::default(),
@@ -516,6 +520,12 @@ mod tests {
         assert!(cfg.critters);
         let cfg: Config = serde_json::from_str(r#"{"critters": false}"#).unwrap();
         assert!(!cfg.critters);
+    }
+
+    #[test]
+    fn the_headset_is_off_by_default() {
+        assert!(!Config::default().headset);
+        assert!(serde_json::from_str::<Config>(r#"{"headset": true}"#).unwrap().headset);
     }
 
     #[test]

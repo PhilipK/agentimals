@@ -158,6 +158,11 @@ impl Speaker {
         self.playing.is_some()
     }
 
+    /// Whether what plays is a session's answer, to reply to, and not an announcement.
+    pub fn playing_answer(&self) -> bool {
+        self.playing.as_ref().is_some_and(|(id, _)| is_session(id))
+    }
+
     /// The session whose answer was played last.
     pub fn last_played(&self) -> Option<&str> {
         self.last.as_deref()
@@ -179,8 +184,7 @@ impl Speaker {
         let Some(clip) = self.clips.get_mut(id).filter(|c| c.seen == Made::Ready) else { return false };
         clip.heard = true;
         clip.wanted = false;
-        // Ids starting with @ are announcements, not a session's answer to reply to.
-        if !id.starts_with('@') {
+        if is_session(id) {
             self.last = Some(id.to_string());
         }
         match player::play(&clip.path, volume) {
@@ -272,6 +276,12 @@ impl Speaker {
         self.last = Some(id.to_string());
     }
 
+    /// As if `id`'s clip were playing, for a minute.
+    #[cfg(unix)]
+    pub(crate) fn plays(&mut self, id: &str) {
+        self.playing = Some((id.to_string(), player::stand_in()));
+    }
+
     /// A clip as `made`, of turn `turn` (None: made early), saying `said` in `voice`.
     pub(crate) fn made_as(&mut self, id: &str, turn: Option<u64>, said: &str, voice: &str) {
         let path = self.dir.join(format!("{}.wav", file_safe(id)));
@@ -286,6 +296,11 @@ impl Drop for Speaker {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Ids starting with @ are announcements, not a session's answer to reply to.
+fn is_session(id: &str) -> bool {
+    !id.starts_with('@')
 }
 
 /// A session id as part of a file name.
@@ -383,6 +398,12 @@ mod player {
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
+    }
+
+    /// Something that plays nothing for a minute.
+    #[cfg(test)]
+    pub fn stand_in() -> Playing {
+        Playing(Command::new("sleep").arg("60").spawn().unwrap())
     }
 
     pub fn play(path: &Path, volume: f32) -> std::io::Result<Playing> {

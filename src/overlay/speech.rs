@@ -88,12 +88,14 @@ impl Core {
         self.speech_changed();
     }
 
+    /// The answer not heard yet that came first.
+    pub(super) fn first_unheard(&self) -> Option<&Session> {
+        self.view().sessions.into_iter().filter(|s| s.speech == Some(Speech::Unheard)).min_by_key(|s| s.since)
+    }
+
     /// Play the answer not heard yet that came first. Returns whether there was one.
     pub(super) fn play_first_unheard(&mut self) -> bool {
-        let mut waiting: Vec<&Session> =
-            self.view().sessions.into_iter().filter(|s| s.speech == Some(Speech::Unheard)).collect();
-        waiting.sort_by_key(|s| s.since);
-        let Some(id) = waiting.first().map(|s| s.id.clone()) else { return false };
+        let Some(id) = self.first_unheard().map(|s| s.id.clone()) else { return false };
         self.speaker.play_unheard(&id, self.cfg.speech_volume);
         true
     }

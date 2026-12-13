@@ -5,6 +5,7 @@ use super::Core;
 use super::messages::can_message;
 use crate::ear::Ear;
 use crate::gamepad::Pad;
+use crate::headset::{Tap, Uses};
 use crate::session::{Alert, Busy, Speech, Status, Walk};
 use crate::walkie::Recording;
 use std::collections::HashMap;
@@ -34,6 +35,9 @@ const QUIET_SENDS: Duration = Duration::from_millis(2500);
 
 /// A hands free reply is dropped with nothing said this long after the call.
 const NOTHING_SAID: Duration = Duration::from_secs(6);
+
+/// How long after an answer the headset can still reply to it.
+const ANSWERABLE: Duration = Duration::from_secs(60);
 
 /// How long a reply that did not go shows so.
 const FAILED_SHOWS: Duration = Duration::from_millis(2500);
@@ -103,6 +107,8 @@ pub(super) struct Walkie {
     roll_called: bool,
     /// The recording is the controller's talk button's, held down.
     talk_held: bool,
+    /// When an answer was last heard playing, until a reply went: the headset can reply to it.
+    pub(super) heard_at: Option<Instant>,
     /// The session a reply to just failed, and when.
     failed: Option<(String, Instant)>,
     /// Where the session last heard from works, and the kitty or iTerm2 it runs in: a new agent
@@ -224,6 +230,38 @@ impl Core {
         }
     }
 
+    /// What a headset's buttons can do now.
+    pub(super) fn headset_uses(&self) -> Uses {
+        if !self.cfg.headset {
+            return Uses::default();
+        }
+        let w = &self.walkie;
+        let heard = w.heard_at.is_some_and(|at| self.clock.since(at) < ANSWERABLE);
+        Uses {
+            send: w.recording() && !w.talk_held,
+            stop: self.speaker.playing(),
+            play: self.cfg.read_aloud && self.first_unheard().is_some(),
+            reply: self.cfg.walkie && matches!(w.talk, Talk::Idle) && (heard || self.speaker.playing_answer()),
+        }
+    }
+
+    /// A tap on a headset: play stops the answer playing or plays the next one, previous replies to
+    /// the one just heard, and either sends what is being said.
+    pub(super) fn headset(&mut self, tap: Tap) {
+        let uses = self.headset_uses();
+        match tap {
+            Tap::Play | Tap::Previous if uses.send => self.talk(),
+            Tap::Play if uses.stop || uses.play => {
+                if !self.speaker.stop() {
+                    self.play_first_unheard();
+                }
+                self.speech_changed();
+            }
+            Tap::Previous if uses.reply => self.start_talking(true),
+            _ => {}
+        }
+    }
+
     /// Throw away what is being recorded.
     fn cancel_talk(&mut self, why: &str) {
         if let Talk::Recording { to, rec, .. } = std::mem::take(&mut self.walkie.talk) {
@@ -324,6 +362,9 @@ impl Core {
             self.dirty = true;
         }
         let now = self.clock.now();
+        if self.speaker.playing_answer() {
+            self.walkie.heard_at = Some(now);
+        }
         if let Some(at) = self.walkie.listen_down
             && !self.walkie.roll_called
             && now.duration_since(at) >= ROLL_CALL_AFTER
@@ -407,14 +448,14 @@ impl Core {
                 }
             }
             self.show_said(&said);
-            self.sent_sound(to);
+            self.went(to);
             self.changed();
             return true;
         }
         if self.state.sessions.get(to).is_some_and(can_message) {
             self.show_said(&said);
             self.mail.queue(to, said);
-            self.sent_sound(to);
+            self.went(to);
             self.changed();
             return true;
         }
@@ -433,7 +474,7 @@ impl Core {
             return false;
         }
         self.show_said(said);
-        self.sent_sound(NEW_AGENT);
+        self.went(NEW_AGENT);
         true
     }
 
@@ -496,8 +537,9 @@ impl Core {
         self.walkie.waiting.keys().filter_map(|id| sessions.get(id)).max_by_key(|s| s.since).map(|s| s.id.clone())
     }
 
-    /// It went: a turn that ends, in the voice of the one it went to.
-    fn sent_sound(&self, to: &str) {
+    /// It went: the sound of a turn that ends, in the voice of the one it went to.
+    fn went(&mut self, to: &str) {
+        self.walkie.heard_at = None;
         if !self.muted && self.live {
             crate::sound::play(Alert::Done, self.voice_of(Some(to)), self.cfg.volume);
         }

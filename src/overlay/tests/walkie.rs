@@ -1,4 +1,5 @@
 use super::*;
+use crate::headset::{Tap, Uses};
 use crate::overlay::walkie::{Step, step};
 use std::sync::{Arc, Mutex};
 
@@ -258,4 +259,85 @@ fn a_hands_free_reply_with_nothing_said_is_dropped() {
     assert_eq!(step(false, secs(6.5), Some(secs(6.0)), &nothing), Step::Wait);
     // Still talking.
     assert_eq!(step(true, secs(9.0), Some(secs(8.0)), &ear(&[(8.0, 5000)])), Step::Wait);
+}
+
+/// `told_core`, with the headset on.
+fn worn_core() -> Core {
+    let mut core = told_core();
+    core.cfg.headset = true;
+    core
+}
+
+#[test]
+fn an_answer_waiting_gives_a_double_tap_a_use() {
+    let mut core = worn_core();
+    assert_eq!(core.headset_uses(), Uses { play: true, ..Uses::default() });
+    core.cfg.read_aloud = false;
+    assert_eq!(core.headset_uses(), Uses::default());
+}
+
+#[test]
+fn an_answer_just_heard_can_be_answered_for_a_minute() {
+    let mut core = worn_core();
+    let ago = |s: u64| Some(std::time::Instant::now() - std::time::Duration::from_secs(s));
+    core.walkie.heard_at = ago(0);
+    assert!(core.headset_uses().reply);
+    core.walkie.heard_at = ago(59);
+    assert!(core.headset_uses().reply);
+    core.walkie.heard_at = ago(60);
+    assert!(!core.headset_uses().reply);
+    core.walkie.heard_at = ago(0);
+    core.cfg.walkie = false;
+    assert!(!core.headset_uses().reply);
+}
+
+#[test]
+fn the_headset_turned_off_has_no_uses() {
+    let mut core = worn_core();
+    core.walkie.heard_at = Some(std::time::Instant::now());
+    core.cfg.headset = false;
+    assert_eq!(core.headset_uses(), Uses::default());
+    core.headset(Tap::Play);
+    assert_eq!(core.speaker.last_played(), None);
+}
+
+#[test]
+fn a_double_tap_plays_the_answer_waiting() {
+    let mut core = worn_core();
+    core.headset(Tap::Previous);
+    core.headset(Tap::Next);
+    assert_eq!(core.speaker.last_played(), None);
+    core.headset(Tap::Play);
+    assert_eq!(core.speaker.last_played(), Some("s0"));
+    assert_ne!(core.state.sessions["s0"].speech, Some(Speech::Unheard));
+}
+
+#[test]
+fn a_reply_that_went_ends_the_minute() {
+    let mut core = worn_core();
+    core.walkie.heard_at = Some(std::time::Instant::now());
+    assert!(!core.reply("s0", ""));
+    assert!(core.walkie.heard_at.is_some(), "it can be tried again");
+    assert!(core.reply("s0", "commit it"));
+    assert!(core.walkie.heard_at.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_answer_playing_can_be_stopped_and_answered() {
+    let mut core = worn_core();
+    core.speaker.plays("s0");
+    core.tick();
+    assert!(core.walkie.heard_at.is_some());
+    let uses = core.headset_uses();
+    assert!(uses.stop && uses.reply);
+    core.headset(Tap::Play);
+    assert!(!core.speaker.playing());
+    assert!(core.headset_uses().reply, "stopped, it can still be answered");
+    // The roll call is nobody's answer.
+    core.walkie.heard_at = None;
+    core.speaker.plays("@roll-call");
+    core.tick();
+    let uses = core.headset_uses();
+    assert!(uses.stop && !uses.reply);
 }

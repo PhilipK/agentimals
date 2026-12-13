@@ -14,6 +14,7 @@ pub mod config;
 mod ear;
 mod focus;
 pub mod gamepad;
+pub mod headset;
 pub mod install;
 pub mod ipc;
 mod launch;
